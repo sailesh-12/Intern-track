@@ -1,0 +1,16 @@
+{
+  "functions": {
+    "targets": [
+      "internship_api",
+      "notification_worker"
+    ],
+    "ignore": [],
+    "source": "functions"
+  },
+  "slate": [
+    {
+      "name": "internshipclient",
+      "source": "D:\\Internship_application_tracker\\internshipclient"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+	"name": "internship_api",
+	"version": "1.0.0",
+	"main": "index.js",
+	"author": "saileshkarthikeyan8@gmail.com",
+	"dependencies": {
+		"@zcatalyst/auth": "latest",
+		"@zcatalyst/cache": "latest",
+		"zcatalyst-sdk-node": "^3.4.0"
+	}
+}

@@ -1,0 +1,12 @@
+{
+	"name": "notification_worker",
+	"version": "1.0.0",
+	"main": "index.js",
+	"author": "saileshkarthikeyan8@gmail.com",
+	"dependencies": {
+		"@zcatalyst/auth": "latest",
+		"@zcatalyst/mail": "^1.0.0",
+		"nodemailer": "^7.0.13",
+		"zcatalyst-sdk-node": "^3.4.0"
+	}
+}

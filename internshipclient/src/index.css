@@ -1,0 +1,244 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-parchment font-mono text-ink antialiased;
+    font-size: 15px;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: 'Space Grotesk', 'JetBrains Mono', system-ui, sans-serif;
+  }
+
+  ::selection {
+    background: #e8b056;
+    color: #2d3235;
+  }
+
+  :focus-visible {
+    outline: 2px solid #c24b46;
+    outline-offset: 2px;
+  }
+
+  input[type='date']::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.65;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2d3235 #efeadd;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: #efeadd;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #2d3235;
+    border: 2px solid #efeadd;
+  }
+}
+
+@layer components {
+  /* ---------------------------------------------------------------- */
+  /* Typography helpers                                               */
+  /* ---------------------------------------------------------------- */
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.14em] text-mute;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Buttons                                                          */
+  /* ---------------------------------------------------------------- */
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-2 border-2 border-ink px-4 py-2.5 text-sm font-semibold leading-none transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-press {
+    @apply shadow-hard-sm hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-hard-2 active:translate-x-[4px] active:translate-y-[4px] active:shadow-none disabled:hover:translate-x-0 disabled:hover:translate-y-0 disabled:hover:shadow-hard-sm disabled:active:translate-x-0 disabled:active:translate-y-0 disabled:active:shadow-hard-sm;
+  }
+
+  .btn-dark {
+    @apply bg-ink text-parchment hover:bg-brick;
+  }
+
+  .btn-green {
+    @apply bg-forest text-white hover:bg-[#17785c];
+  }
+
+  .btn-red {
+    @apply bg-brick text-white hover:bg-[#a83d39];
+  }
+
+  .btn-light {
+    @apply bg-white text-ink hover:bg-mustard;
+  }
+
+  .icon-btn {
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center border-2 border-ink bg-white text-ink transition-all duration-150 hover:-translate-y-0.5 hover:bg-mustard hover:shadow-hard-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:bg-white disabled:hover:shadow-none;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Forms                                                            */
+  /* ---------------------------------------------------------------- */
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-ink;
+  }
+
+  .field {
+    @apply w-full border-2 border-ink bg-white px-3 py-2.5 text-sm text-ink placeholder:text-mute/50 transition-shadow duration-150 focus:outline-none focus:shadow-[3px_3px_0_0_#c24b46] disabled:cursor-not-allowed disabled:bg-parchment/60 disabled:text-mute;
+  }
+
+  .field[aria-invalid='true'] {
+    @apply border-brick shadow-[3px_3px_0_0_#c24b46];
+  }
+
+  select.field {
+    @apply cursor-pointer appearance-none bg-no-repeat pr-9;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%232d3235' stroke-width='2'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-size: 12px 8px;
+  }
+
+  .field-sm {
+    @apply px-2.5 py-2 text-xs;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Surfaces                                                         */
+  /* ---------------------------------------------------------------- */
+  .panel {
+    @apply border-2 border-ink bg-white;
+  }
+
+  .dot {
+    @apply inline-block h-2.5 w-2.5 rounded-full border border-ink;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 whitespace-nowrap border border-ink px-2 py-0.5 text-[11px] font-semibold uppercase leading-tight tracking-wide;
+  }
+
+  .table-th {
+    @apply whitespace-nowrap border-b-2 border-ink bg-parchment/70 px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-ink;
+  }
+
+  .table-td {
+    @apply border-b border-ink/15 px-3 py-3 align-middle text-sm;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+/* Catalyst's embedded sign-in iframe renders with no height by default. */
+#login-container iframe {
+  width: 100% !important;
+  height: 500px !important;
+  border: none !important;
+  display: block;
+}
+
+/* ------------------------------------------------------------------ */
+/* Animations                                                          */
+/* ------------------------------------------------------------------ */
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(102%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.animate-pop {
+  animation: popIn 0.18s ease-out both;
+}
+.animate-fade {
+  animation: fadeIn 0.15s ease-out both;
+}
+.animate-drawer {
+  animation: slideInRight 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.animate-toast {
+  animation: toastIn 0.2s ease-out both;
+}
+.animate-pulse-dot {
+  animation: pulseDot 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
