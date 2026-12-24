@@ -1,6 +1,7 @@
 # InternTrack — Internship Application Tracker
 
-A private, per-user internship application tracker built on **Zoho Catalyst** (India DC, Development environment).
+A private, per-user internship application tracker built on **Zoho Catalyst** (India DC, Development environment).  
+**Live app:** [internshipclient-hmzzpusg.onslate.in](https://internshipclient-hmzzpusg.onslate.in/)
 
 - **Frontend:** React 18 + Vite 5 + Tailwind CSS 3 + Recharts 3 + lucide-react, hosted on Catalyst **Slate**.
 - **Backend:** a Catalyst **Advanced I/O** Node.js 20 function (`functions/internship_api`) exposing a small JSON REST API, plus a **Job** function (`functions/notification_worker`, Node.js 22) that sends email alerts.

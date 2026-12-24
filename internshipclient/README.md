@@ -1,6 +1,6 @@
 # InternTrack frontend (`internshipclient`)
 
-React 18 + Vite 5 + Tailwind CSS 3 + Recharts 3 + lucide-react SPA, deployed on Zoho Catalyst **Slate**. See the repository root [`README.md`](../README.md) for architecture, API, data model, email alert behaviour, security notes, and deployment steps.
+React 18 + Vite 5 + Tailwind CSS 3 + Recharts 3 + lucide-react SPA, deployed on Zoho Catalyst **Slate** at [internshipclient-hmzzpusg.onslate.in](https://internshipclient-hmzzpusg.onslate.in/). See the repository root [`README.md`](../README.md) for architecture, API, data model, email alert behaviour, security notes, and deployment steps.
 
 ## Local development
 
