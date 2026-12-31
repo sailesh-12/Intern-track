@@ -95,6 +95,7 @@ export default function Ask() {
   const [conversations, setConversations] = useState([]);
   const [conversationsLoading, setConversationsLoading] = useState(true);
   const [convListError, setConvListError] = useState('');
+  const [chatsOpen, setChatsOpen] = useState(false);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -106,7 +107,7 @@ export default function Ask() {
   const [sending, setSending] = useState(false);
   const [askError, setAskError] = useState('');
   const [validationError, setValidationError] = useState('');
-  const bottomRef = useRef(null);
+  const messagesBoxRef = useRef(null);
   const questionRef = useRef(null);
   const loadSeqRef = useRef(0);
 
@@ -235,10 +236,42 @@ export default function Ask() {
   }, [boot, loadConversations, loadUsage]);
 
   useEffect(() => {
-    if (bottomRef.current && typeof bottomRef.current.scrollIntoView === 'function') {
-      bottomRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const box = messagesBoxRef.current;
+    if (!box) return;
+    if (typeof box.scrollTo === 'function') {
+      box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    } else {
+      box.scrollTop = box.scrollHeight;
     }
   }, [messages, pendingQuestion, messagesLoading]);
+
+  useEffect(() => {
+    if (!chatsOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (event) => {
+      if (event.key === 'Escape' && !deleteTarget && !deleting) setChatsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [chatsOpen, deleteTarget, deleting]);
+
+  useEffect(() => {
+    if (!chatsOpen) return undefined;
+    const media = window.matchMedia('(min-width: 1024px)');
+    if (media.matches) {
+      setChatsOpen(false);
+      return undefined;
+    }
+    const onChange = (event) => {
+      if (event.matches) setChatsOpen(false);
+    };
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [chatsOpen]);
 
   const activeConversation =
     conversations.find((conv) => String(conv.id) === String(activeId)) || null;
@@ -381,6 +414,7 @@ export default function Ask() {
     if (sending || deleting) return;
     setRenamingId(null);
     setRenameError('');
+    setChatsOpen(false);
     if (String(activeId) === String(id) && !messagesLoading) return;
     openConversation(id);
   };
@@ -403,6 +437,7 @@ export default function Ask() {
     setActionError('');
     setRenamingId(null);
     setRenameError('');
+    setChatsOpen(false);
     if (questionRef.current) questionRef.current.focus();
   };
 
@@ -560,11 +595,11 @@ export default function Ask() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 md:py-8">
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <main className="mx-auto max-w-6xl px-3.5 py-4 sm:px-6 sm:py-6 md:py-8">
+        <div className="flex flex-col gap-3 sm:gap-4 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
             <p className="eyebrow mb-1.5">Private to your account</p>
-            <h1 className="font-display text-3xl font-semibold tracking-tight md:text-4xl">
+            <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl md:text-4xl">
               Ask my applications
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-mute md:text-base">
@@ -595,7 +630,7 @@ export default function Ask() {
         {/* ------------------------------ Usage --------------------------- */}
         <section
           aria-label="Question limit"
-          className="mt-5 flex flex-col gap-3 border-2 border-ink bg-white px-4 py-3 text-xs shadow-hard-sm sm:flex-row sm:items-center sm:justify-between"
+          className="mt-4 flex flex-col gap-2 border-2 border-ink bg-white px-3.5 py-3 text-xs shadow-hard-sm sm:mt-5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4"
         >
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <span className="flex items-center gap-1.5 font-semibold">
@@ -631,36 +666,62 @@ export default function Ask() {
             className="mt-4 flex items-start gap-2 border-2 border-brick bg-brick/10 px-3 py-2.5 text-sm font-medium text-brick"
           >
             <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>{actionError}</span>
+            <span className="min-w-0 break-words">{actionError}</span>
           </div>
         ) : null}
 
-        <div className="mt-5 grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+        {chatsOpen ? (
+          <div
+            className="animate-fade fixed inset-0 z-40 bg-ink/55 lg:hidden"
+            onClick={() => setChatsOpen(false)}
+            aria-hidden="true"
+          />
+        ) : null}
+
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
           {/* ---------------------------- Sidebar ------------------------- */}
           <aside
+            id="ask-chats-sidebar"
             aria-label="Saved conversations"
-            className="flex flex-col border-2 border-ink bg-white shadow-hard-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)]"
+            role={chatsOpen ? 'dialog' : undefined}
+            aria-modal={chatsOpen ? 'true' : undefined}
+            className={
+              chatsOpen
+                ? 'animate-drawer-left fixed inset-y-0 left-0 z-50 flex w-[min(22rem,88vw)] min-w-0 flex-col border-r-2 border-ink bg-white shadow-[8px_0_0_0_rgba(45,50,53,0.25)] lg:sticky lg:inset-auto lg:top-24 lg:z-auto lg:max-h-[calc(100vh-7rem)] lg:w-auto lg:animate-none lg:border-2 lg:shadow-hard-sm'
+                : 'hidden min-w-0 flex-col border-2 border-ink bg-white shadow-hard-sm lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100vh-7rem)]'
+            }
           >
             <div className="flex items-center justify-between gap-2 border-b-2 border-ink px-3 py-3">
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display text-lg font-semibold leading-tight tracking-tight">Chats</h2>
                 <p className="text-[10px] font-medium uppercase tracking-wide text-mute">
                   {conversations.length}/{MAX_CONVERSATIONS} saved
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={startNewChat}
-                disabled={sending || deleting || conversationLimitReached}
-                className="btn btn-dark btn-press px-2.5 py-1.5 text-xs"
-                title={
-                  conversationLimitReached
-                    ? `You have reached the ${MAX_CONVERSATIONS}-conversation limit.`
-                    : 'Start a new chat'
-                }
-              >
-                <Plus size={14} aria-hidden="true" /> New chat
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={startNewChat}
+                  disabled={sending || deleting || conversationLimitReached}
+                  className="btn btn-dark btn-press px-3 py-2 text-xs lg:px-2.5 lg:py-1.5"
+                  title={
+                    conversationLimitReached
+                      ? `You have reached the ${MAX_CONVERSATIONS}-conversation limit.`
+                      : 'Start a new chat'
+                  }
+                >
+                  <Plus size={14} aria-hidden="true" /> New chat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatsOpen(false)}
+                  className="icon-btn h-9 w-9 lg:hidden"
+                  aria-label="Close saved chats"
+                  title="Close saved chats"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {conversationLimitReached ? (
@@ -680,14 +741,14 @@ export default function Ask() {
                 <button
                   type="button"
                   onClick={loadConversations}
-                  className="btn btn-light btn-press mt-2 px-2.5 py-1.5 text-[11px]"
+                  className="btn btn-light btn-press mt-2 px-3 py-2 text-[11px] lg:px-2.5 lg:py-1.5"
                 >
                   <RefreshCw size={12} aria-hidden="true" /> Retry
                 </button>
               </div>
             ) : null}
 
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {conversationsLoading && conversations.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-3 py-8 text-xs text-mute" role="status">
                   <Loader2 size={18} className="animate-spin" aria-hidden="true" />
@@ -730,13 +791,13 @@ export default function Ask() {
                               maxLength={MAX_TITLE_LENGTH}
                               disabled={renameSaving}
                               autoFocus
-                              className="field w-full px-2 py-1 text-xs"
+                              className="field w-full px-2 py-1 text-base lg:text-xs"
                             />
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="submit"
                                 disabled={renameSaving || !renameValue.trim()}
-                                className="btn btn-dark btn-press px-2 py-1 text-[10px]"
+                                className="btn btn-dark btn-press px-3 py-1.5 text-[11px] lg:px-2 lg:py-1 lg:text-[10px]"
                               >
                                 {renameSaving ? (
                                   <Loader2 size={12} className="animate-spin" aria-hidden="true" />
@@ -749,7 +810,7 @@ export default function Ask() {
                                 type="button"
                                 onClick={cancelRename}
                                 disabled={renameSaving}
-                                className="btn btn-light btn-press px-2 py-1 text-[10px]"
+                                className="btn btn-light btn-press px-3 py-1.5 text-[11px] lg:px-2 lg:py-1 lg:text-[10px]"
                               >
                                 <X size={12} aria-hidden="true" /> Cancel
                               </button>
@@ -764,7 +825,7 @@ export default function Ask() {
                             ) : null}
                           </form>
                         ) : (
-                          <div className="flex items-start gap-1 px-2 py-1.5">
+                          <div className="flex items-start gap-1 px-1.5 py-2 lg:px-2 lg:py-1.5">
                             <button
                               type="button"
                               onClick={() => handleSelectConversation(id)}
@@ -785,7 +846,7 @@ export default function Ask() {
                                 type="button"
                                 onClick={() => beginRename(conv)}
                                 disabled={sending || deleting}
-                                className="icon-btn h-7 w-7"
+                                className="icon-btn h-9 w-9 lg:h-7 lg:w-7"
                                 title="Rename conversation"
                                 aria-label={`Rename ${conv.title || 'conversation'}`}
                               >
@@ -795,7 +856,7 @@ export default function Ask() {
                                 type="button"
                                 onClick={() => requestDelete(conv)}
                                 disabled={sending || deleting}
-                                className="icon-btn h-7 w-7 hover:bg-brick hover:text-white"
+                                className="icon-btn h-9 w-9 hover:bg-brick hover:text-white lg:h-7 lg:w-7"
                                 title="Delete conversation"
                                 aria-label={`Delete ${conv.title || 'conversation'}`}
                               >
@@ -813,33 +874,60 @@ export default function Ask() {
           </aside>
 
           {/* ------------------------------ Chat -------------------------- */}
-          <section aria-labelledby="chat-title" className="border-2 border-ink bg-white shadow-hard-sm">
-            <header className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink px-5 py-4">
-              <div className="flex min-w-0 items-center gap-3">
+          <section
+            aria-labelledby="chat-title"
+            className="min-w-0 border-2 border-ink bg-white shadow-hard-sm"
+          >
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-ink px-3.5 py-3 sm:gap-3 sm:px-5 sm:py-4">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                 <span
-                  className="grid h-9 w-9 shrink-0 place-items-center border-2 border-ink bg-mustard text-ink"
+                  className="grid h-8 w-8 shrink-0 place-items-center border-2 border-ink bg-mustard text-ink sm:h-9 sm:w-9"
                   aria-hidden="true"
                 >
-                  <MessageSquare size={18} />
+                  <MessageSquare size={17} />
                 </span>
                 <div className="min-w-0">
                   <h2
                     id="chat-title"
-                    className="truncate font-display text-xl font-semibold leading-tight tracking-tight"
+                    className="truncate font-display text-lg font-semibold leading-tight tracking-tight sm:text-xl"
                     title={activeConversation ? activeConversation.title : 'New chat'}
                   >
                     {activeConversation ? activeConversation.title : 'New chat'}
                   </h2>
-                  <p className="text-xs text-mute">
-                    Saved to your account · recent turns help resolve follow-ups; facts come from your
-                    current records only.
+                  <p className="text-xs leading-snug text-mute">
+                    Saved to your account
+                    <span className="hidden sm:inline">
+                      {' '}
+                      · recent turns help resolve follow-ups; facts come from your current records only
+                    </span>
+                    .
                   </p>
                 </div>
               </div>
-              <Dots />
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setChatsOpen(true)}
+                  className="btn btn-light btn-press px-3 py-2 text-xs lg:hidden"
+                  aria-expanded={chatsOpen}
+                  aria-controls="ask-chats-sidebar"
+                  title="Saved chats"
+                >
+                  <MessageSquare size={14} aria-hidden="true" />
+                  Chats
+                  <span className="border border-ink bg-parchment px-1.5 py-0.5 text-[10px] font-semibold leading-none">
+                    {conversations.length}
+                  </span>
+                </button>
+                <Dots className="hidden lg:flex" />
+              </div>
             </header>
 
-            <div className="max-h-[32rem] space-y-4 overflow-y-auto px-5 py-5" aria-live="polite">
+            <div
+              ref={messagesBoxRef}
+              className="max-h-[60vh] min-h-[14rem] space-y-4 overflow-y-auto overflow-x-hidden overscroll-contain px-3.5 py-4 sm:px-5 sm:py-5 lg:max-h-[32rem]"
+              aria-live="polite"
+            >
               {messagesLoading ? (
                 <div className="flex flex-col items-center gap-2 py-6 text-sm text-mute" role="status">
                   <Loader2 size={20} className="animate-spin" aria-hidden="true" />
@@ -856,13 +944,13 @@ export default function Ask() {
                     Ask about deadlines, statuses, stipends, interview rounds, job descriptions or what your
                     resume says. Try one of these to start:
                   </p>
-                  <div className="mt-1 flex max-w-2xl flex-wrap justify-center gap-2">
+                  <div className="mt-1 flex w-full max-w-2xl flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-center">
                     {SUGGESTIONS.map((suggestion) => (
                       <button
                         key={suggestion}
                         type="button"
                         onClick={() => handleSuggestion(suggestion)}
-                        className="border-2 border-ink bg-parchment px-3 py-1.5 text-left text-xs font-medium transition-colors hover:bg-mustard"
+                        className="w-full border-2 border-ink bg-parchment px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-mustard sm:w-auto sm:py-1.5"
                       >
                         {suggestion}
                       </button>
@@ -876,7 +964,7 @@ export default function Ask() {
                 if (role === 'user') {
                   return (
                     <div key={message.id} className="flex justify-end">
-                      <div className="max-w-[85%] border-2 border-ink bg-ink px-4 py-2.5 text-sm text-parchment">
+                      <div className="max-w-[90%] border-2 border-ink bg-ink px-3.5 py-2.5 text-sm text-parchment sm:max-w-[85%] sm:px-4">
                         <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-mustard">
                           You
                         </p>
@@ -888,13 +976,13 @@ export default function Ask() {
                 const notFound = isNotFoundMessage(message.content);
                 const sources = Array.isArray(message.sources) ? message.sources : [];
                 return (
-                  <div key={message.id} className="flex justify-start">
-                    <div className="max-w-[90%] border-2 border-ink bg-parchment px-4 py-3 text-sm">
+                  <div key={message.id} className="flex min-w-0 justify-start">
+                    <div className="min-w-0 max-w-full border-2 border-ink bg-parchment px-3.5 py-3 text-sm sm:max-w-[90%] sm:px-4">
                       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-brick">
                         InternTrack
                       </p>
                       <p
-                        className={`whitespace-pre-wrap break-words leading-relaxed ${
+                        className={`whitespace-pre-wrap break-words leading-relaxed [overflow-wrap:anywhere] ${
                           notFound ? 'font-semibold text-mute' : ''
                         }`}
                       >
@@ -914,7 +1002,7 @@ export default function Ask() {
                             {sources.map((source, index) => (
                               <span
                                 key={`${message.id}-source-${index}`}
-                                className="chip max-w-full break-words border-ink bg-white px-2 py-0.5 text-[10px]"
+                                className="chip max-w-full items-start whitespace-normal break-words border-ink bg-white px-2 py-0.5 text-left text-[10px] [overflow-wrap:anywhere]"
                                 title={sourceSummary(source)}
                               >
                                 {sourceSummary(source)}
@@ -931,7 +1019,7 @@ export default function Ask() {
               {pendingQuestion ? (
                 <div className="space-y-3">
                   <div className="flex justify-end">
-                    <div className="max-w-[85%] border-2 border-ink bg-ink px-4 py-2.5 text-sm text-parchment">
+                    <div className="max-w-[90%] border-2 border-ink bg-ink px-3.5 py-2.5 text-sm text-parchment sm:max-w-[85%] sm:px-4">
                       <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-mustard">
                         You
                       </p>
@@ -939,25 +1027,24 @@ export default function Ask() {
                     </div>
                   </div>
                   <div className="flex justify-start">
-                    <div className="flex items-center gap-2 border-2 border-ink bg-parchment px-4 py-3 text-sm text-mute">
-                      <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                      Searching your records and drafting an answer…
+                    <div className="flex max-w-full items-center gap-2 border-2 border-ink bg-parchment px-3.5 py-3 text-sm text-mute sm:px-4">
+                      <Loader2 size={16} className="shrink-0 animate-spin" aria-hidden="true" />
+                      <span className="min-w-0">Searching your records and drafting an answer…</span>
                     </div>
                   </div>
                 </div>
               ) : null}
-              <div ref={bottomRef} />
             </div>
 
             {/* ----------------------------- Composer ------------------------ */}
-            <form onSubmit={handleSubmit} className="border-t-2 border-ink px-5 py-4">
+            <form onSubmit={handleSubmit} className="border-t-2 border-ink px-3.5 py-4 sm:px-5">
               {askError ? (
                 <div
                   role="alert"
                   className="mb-3 flex items-start gap-2 border-2 border-brick bg-brick/10 px-3 py-2.5 text-sm font-medium text-brick"
                 >
                   <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  <span>{askError}</span>
+                  <span className="min-w-0 break-words">{askError}</span>
                 </div>
               ) : null}
 
@@ -986,12 +1073,12 @@ export default function Ask() {
                   disabled={sending || messagesLoading}
                   placeholder="e.g. What interview rounds are noted for Acme Corp?"
                   aria-invalid={validationError ? 'true' : 'false'}
-                  className="field min-h-[3.2rem] flex-1 resize-y"
+                  className="field min-h-[3.2rem] min-w-0 flex-1 resize-y text-base sm:text-sm"
                 />
                 <button
                   type="submit"
                   disabled={askDisabled}
-                  className="btn btn-dark btn-press shrink-0 justify-center px-5 py-2.5 text-sm"
+                  className="btn btn-dark btn-press min-h-[2.75rem] w-full shrink-0 justify-center px-5 py-2.5 text-sm sm:w-auto"
                 >
                   {sending ? (
                     <Loader2 size={16} className="animate-spin" aria-hidden="true" />
@@ -1006,36 +1093,43 @@ export default function Ask() {
                   {validationError}
                 </span>
                 <span className="text-xs text-mute">
-                  {question.length}/{MAX_QUESTION_LENGTH} · Enter to send, Shift+Enter for a new line
+                  {question.length}/{MAX_QUESTION_LENGTH}
+                  <span className="hidden sm:inline"> · Enter to send, Shift+Enter for a new line</span>
                 </span>
               </div>
 
               {limitReached ? (
                 <p className="mt-2 flex items-start gap-1.5 text-xs font-medium text-brick" role="status">
                   <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  You have reached today’s limit of {usage.dailyLimit} questions. It resets at midnight IST.
+                  <span className="min-w-0">
+                    You have reached today’s limit of {usage.dailyLimit} questions. It resets at midnight IST.
+                  </span>
                 </p>
               ) : null}
               {messageLimitReached ? (
                 <p className="mt-2 flex items-start gap-1.5 text-xs font-medium text-brick" role="status">
                   <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  This conversation has reached the {MAX_MESSAGES_PER_CONVERSATION}-message limit. Start a new
-                  chat to keep asking.
+                  <span className="min-w-0">
+                    This conversation has reached the {MAX_MESSAGES_PER_CONVERSATION}-message limit. Start a
+                    new chat to keep asking.
+                  </span>
                 </p>
               ) : null}
               {draftBlockedByConversationLimit ? (
                 <p className="mt-2 flex items-start gap-1.5 text-xs font-medium text-brick" role="status">
                   <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  You have reached the {MAX_CONVERSATIONS}-conversation limit. Delete a conversation to start
-                  a new one.
+                  <span className="min-w-0">
+                    You have reached the {MAX_CONVERSATIONS}-conversation limit. Delete a conversation to start
+                    a new one.
+                  </span>
                 </p>
               ) : null}
             </form>
           </section>
         </div>
 
-        <div className="mt-6 grid gap-3 md:grid-cols-2">
-          <p className="flex items-start gap-2 border-2 border-ink/20 bg-white px-4 py-3 text-xs leading-relaxed text-mute">
+        <div className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <p className="flex items-start gap-2 border-2 border-ink/20 bg-white px-3.5 py-3 text-xs leading-relaxed text-mute sm:px-4">
             <Sparkles size={15} className="mt-0.5 shrink-0 text-brick" aria-hidden="true" />
             <span>
               Only your own records are retrieved for each question: your resumes, job descriptions, notes and
@@ -1047,7 +1141,7 @@ export default function Ask() {
               never deleted automatically.
             </span>
           </p>
-          <p className="flex items-start gap-2 border-2 border-ink/20 bg-white px-4 py-3 text-xs leading-relaxed text-mute">
+          <p className="flex items-start gap-2 border-2 border-ink/20 bg-white px-3.5 py-3 text-xs leading-relaxed text-mute sm:px-4">
             <AlertCircle size={15} className="mt-0.5 shrink-0 text-brick" aria-hidden="true" />
             <span>
               Email addresses, phone numbers and postal addresses are stripped from document text before it is
