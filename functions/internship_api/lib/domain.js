@@ -181,6 +181,11 @@ function serializeApplication(row, today = istToday()) {
     stipend: toNumberOrNull(row.stipend),
     source: row.source || '',
     notes: row.notes || '',
+    jobDescription: row.job_description ? String(row.job_description) : '',
+    resumeId:
+      row.resume_id !== null && row.resume_id !== undefined && String(row.resume_id) !== ''
+        ? String(row.resume_id)
+        : null,
     daysElapsed,
     // To Apply read-time helpers: days left to apply (null when missed/absent),
     // "Needs applying soon" inclusion (deadline within 7 days) and red urgency (<=3 days).
@@ -364,7 +369,37 @@ const OPTIONAL_STRING_FIELDS = [
   { key: 'contactPhone', column: 'contact_phone', label: 'Contact phone', max: 50, field: 'contactPhone' },
   { key: 'source', column: 'source', label: 'Source', max: 100, field: 'source' },
   { key: 'notes', column: 'notes', label: 'Notes', max: 10000, field: 'notes' },
+  { key: 'jobDescription', column: 'job_description', label: 'Job description', max: 10000, field: 'jobDescription' },
 ];
+
+const RESUME_ID_RE = /^\d{1,30}$/;
+
+/**
+ * Parses an optional resume id link. Returns null when empty/cleared, a
+ * digit string when valid, or undefined after recording a validation error.
+ * Ownership is checked separately against the Resumes table by the handler.
+ */
+function parseOptionalResumeId(raw, errors, field = 'resumeId') {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') {
+    if (!Number.isSafeInteger(raw) || raw < 1) {
+      errors.push({ field, message: 'Resume is invalid.' });
+      return undefined;
+    }
+    return String(raw);
+  }
+  if (typeof raw !== 'string') {
+    errors.push({ field, message: 'Resume is invalid.' });
+    return undefined;
+  }
+  const value = raw.trim();
+  if (!value) return null;
+  if (!RESUME_ID_RE.test(value) || /^0+$/.test(value)) {
+    errors.push({ field, message: 'Resume is invalid.' });
+    return undefined;
+  }
+  return value;
+}
 
 /**
  * Validates a POST /applications body.
@@ -464,6 +499,11 @@ function buildCreateRecord(body, today = istToday()) {
   if (hasField(body, 'stipend')) {
     const stipend = parseStipend(getRawField(body, 'stipend'), errors);
     if (stipend !== null && stipend !== undefined) record.stipend = stipend;
+  }
+
+  if (hasField(body, 'resumeId')) {
+    const resumeId = parseOptionalResumeId(getRawField(body, 'resumeId'), errors);
+    if (resumeId !== null && resumeId !== undefined) record.resume_id = resumeId;
   }
 
   if (appliedDate && followUpDate && followUpDate < appliedDate) {
@@ -601,6 +641,12 @@ function buildUpdateRecord(body, existingRow, today = istToday()) {
     touched = true;
     const value = parseStipend(getRawField(body, 'stipend'), errors);
     if (value !== undefined) updates.stipend = value;
+  }
+
+  if (hasField(body, 'resumeId')) {
+    touched = true;
+    const value = parseOptionalResumeId(getRawField(body, 'resumeId'), errors);
+    if (value !== undefined) updates.resume_id = value;
   }
 
   // Deadline-before-applied is allowed on purpose: an entry whose deadline was
@@ -831,6 +877,7 @@ module.exports = {
   normalizeDateValue,
   normalizeTimestamp,
   serializeApplication,
+  parseOptionalResumeId,
   serializeHistory,
   buildCreateRecord,
   buildUpdateRecord,

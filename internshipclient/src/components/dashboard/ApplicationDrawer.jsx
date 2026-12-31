@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Clock,
   Contact,
+  Download,
+  FileText,
   History,
   Hourglass,
   Loader2,
@@ -14,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, ApiClientError } from '../../lib/api';
+import { openResumeDownload } from '../../lib/resumeDownload';
 import {
   PRIORITY_META,
   STATUSES,
@@ -132,6 +136,9 @@ export default function ApplicationDrawer({
   const [status, setStatus] = useState('loading');
   const [app, setApp] = useState(null);
   const [history, setHistory] = useState([]);
+  const [resume, setResume] = useState(null);
+  const [downloadingResume, setDownloadingResume] = useState(false);
+  const [resumeError, setResumeError] = useState('');
   const [error, setError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
   const loadedIdRef = useRef(null);
@@ -139,12 +146,14 @@ export default function ApplicationDrawer({
   const load = useCallback(async () => {
     if (!applicationId) return;
     setError('');
+    setResumeError('');
     setStatus(loadedIdRef.current === String(applicationId) ? 'refreshing' : 'loading');
     try {
       const res = await api.getApplication(applicationId);
       loadedIdRef.current = String(applicationId);
       setApp(res.application);
       setHistory(Array.isArray(res.history) ? res.history : []);
+      setResume(res.resume || null);
       setStatus('ready');
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
@@ -155,6 +164,7 @@ export default function ApplicationDrawer({
         loadedIdRef.current = null;
         setApp(null);
         setHistory([]);
+        setResume(null);
         setError('This application no longer exists.');
         setStatus('missing');
         return;
@@ -163,6 +173,19 @@ export default function ApplicationDrawer({
       setStatus('error');
     }
   }, [applicationId, onUnauthorized]);
+
+  const handleResumeDownload = async () => {
+    if (!resume || downloadingResume) return;
+    setDownloadingResume(true);
+    setResumeError('');
+    try {
+      await openResumeDownload(resume.id);
+    } catch (err) {
+      setResumeError((err && err.message) || 'Could not download the resume. Please try again.');
+    } finally {
+      setDownloadingResume(false);
+    }
+  };
 
   useEffect(() => {
     load();
@@ -414,6 +437,74 @@ export default function ApplicationDrawer({
                 No notes yet. Use Edit to add interview rounds, referral context or next steps.
               </p>
             )}
+          </section>
+
+          {/* Job description */}
+          <section aria-label="Job description">
+            <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-mute">Job description</h3>
+            {app.jobDescription ? (
+              <p className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words border-2 border-ink bg-white p-4 text-sm leading-relaxed">
+                {app.jobDescription}
+              </p>
+            ) : (
+              <p className="border-2 border-dashed border-ink/20 bg-white/50 p-4 text-sm leading-relaxed text-mute">
+                No job description saved. Use Edit to paste the role details you want to keep.
+              </p>
+            )}
+          </section>
+
+          {/* Resume */}
+          <section aria-label="Resume">
+            <div className="mb-2.5 flex items-center justify-between gap-3">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-mute">Resume</h3>
+              <Link
+                to="/resumes"
+                className="text-xs font-semibold text-brick underline decoration-brick underline-offset-2 hover:text-ink"
+              >
+                My resumes
+              </Link>
+            </div>
+            {resume ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-ink bg-white p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="grid h-10 w-10 shrink-0 place-items-center border-2 border-ink bg-mustard text-ink"
+                    aria-hidden="true"
+                  >
+                    <FileText size={18} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-base font-semibold leading-tight">{resume.label}</p>
+                    <p className="mt-0.5 text-xs text-mute">PDF · private to your account</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResumeDownload}
+                  disabled={downloadingResume}
+                  className="btn btn-dark btn-press shrink-0 px-4 py-2.5 text-xs"
+                >
+                  {downloadingResume ? (
+                    <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download size={15} aria-hidden="true" />
+                  )}
+                  {downloadingResume ? 'Preparing…' : 'Download PDF'}
+                </button>
+              </div>
+            ) : (
+              <p className="border-2 border-dashed border-ink/20 bg-white/50 p-4 text-sm leading-relaxed text-mute">
+                {app.resumeId
+                  ? 'The linked resume is no longer available. Use Edit to attach another resume.'
+                  : 'No resume linked. Use Edit to attach one from My resumes or upload a new PDF.'}
+              </p>
+            )}
+            {resumeError ? (
+              <p role="alert" className="mt-2 flex items-start gap-1.5 text-xs font-medium text-brick">
+                <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>{resumeError}</span>
+              </p>
+            ) : null}
           </section>
 
           {/* Timeline */}

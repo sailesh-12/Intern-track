@@ -32,7 +32,8 @@ async function request(path, { method = 'GET', body, query } = {}) {
   }
 
   const headers = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   const token = getToken();
   if (token) headers['X-App-Token'] = token;
 
@@ -41,7 +42,7 @@ async function request(path, { method = 'GET', body, query } = {}) {
     response = await fetch(url, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch (err) {
     throw new ApiClientError(0, 'NETWORK_ERROR', 'Unable to reach the server. Check your connection and try again.');
@@ -90,4 +91,33 @@ export const api = {
   getNotificationPreferences: () => request('/notifications/preferences'),
   updateNotificationPreferences: (body) => request('/notifications/preferences', { method: 'PUT', body }),
   getNotificationLog: (query) => request('/notifications/log', { query }),
+
+  // Resumes (stored privately in Stratus; PDF only, max 2 MB)
+  listResumes: () => request('/resumes'),
+  uploadResume: (file, label) => {
+    const form = new FormData();
+    form.append('file', file);
+    if (label !== undefined && label !== null && label !== '') form.append('label', label);
+    return request('/resumes', { method: 'POST', body: form });
+  },
+  renameResume: (id, label) =>
+    request(`/resumes/${encodeURIComponent(id)}`, { method: 'PATCH', body: { label } }),
+  deleteResume: (id) => request(`/resumes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getResumeDownload: (id) => request(`/resumes/${encodeURIComponent(id)}/download`),
+
+  // Ask my applications + saved chat history (owner-scoped server-side)
+  ask: (question, conversationId) => {
+    const body = { question };
+    if (conversationId !== undefined && conversationId !== null && conversationId !== '') {
+      body.conversationId = String(conversationId);
+    }
+    return request('/ask', { method: 'POST', body });
+  },
+  getAskUsage: () => request('/ask/usage'),
+  listConversations: () => request('/conversations'),
+  getConversation: (id) => request(`/conversations/${encodeURIComponent(id)}`),
+  renameConversation: (id, title) =>
+    request(`/conversations/${encodeURIComponent(id)}`, { method: 'PATCH', body: { title } }),
+  deleteConversation: (id) =>
+    request(`/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

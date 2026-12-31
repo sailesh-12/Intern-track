@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, Bell, CheckCircle2, Loader2, LogOut, Plus, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, Bell, CheckCircle2, FileText, Loader2, LogOut, MessageSquare, Plus, RefreshCw, X } from 'lucide-react';
 import { Stripe, Wordmark } from '../components/Chrome';
 import { ChartsSkeleton, KpiGrid, KpiGridSkeleton } from '../components/dashboard/Overview';
 import {
@@ -442,6 +442,16 @@ export default function Dashboard() {
             >
               {userInitials}
             </span>
+            <Link to="/ask" className="btn btn-light btn-press px-3 py-2 text-xs" title="Ask my applications">
+              <MessageSquare size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Ask</span>
+              <span className="sr-only sm:hidden">Ask my applications</span>
+            </Link>
+            <Link to="/resumes" className="btn btn-light btn-press px-3 py-2 text-xs" title="My resumes">
+              <FileText size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Resumes</span>
+              <span className="sr-only sm:hidden">My resumes</span>
+            </Link>
             <Link to="/notifications" className="btn btn-light btn-press px-3 py-2 text-xs" title="Notification settings">
               <Bell size={15} aria-hidden="true" />
               <span className="hidden sm:inline">Notifications</span>

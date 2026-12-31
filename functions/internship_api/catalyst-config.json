@@ -3,7 +3,9 @@
 		"name": "internship_api",
 		"stack": "node20",
 		"type": "advancedio",
-		"env_variables": {}
+		"env_variables": {
+			"RESUME_BUCKET": "internshiptracker-resumes-115443000018034"
+		}
 	},
 	"execution": {
 		"main": "index.js"

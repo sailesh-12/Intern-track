@@ -41,6 +41,10 @@ const {
 const store = require('./lib/store');
 const { computeAnalytics } = require('./lib/analytics');
 const notifications = require('./lib/notifications');
+const resumes = require('./lib/resumes');
+const ask = require('./lib/ask');
+const conversations = require('./lib/conversations');
+const quickml = require('./lib/quickml');
 
 /* ------------------------------------------------------------------ */
 /* Identity                                                            */
@@ -54,6 +58,17 @@ async function resolveIdentity(req, adminApp) {
   const token = auth.getRequestToken(req);
   const { user } = await auth.resolveSession(adminApp, token);
   return user;
+}
+
+/** Ensures a resume id supplied on an application belongs to the caller. */
+async function assertOwnedResumeSelection(adminApp, ownerId, resumeId) {
+  if (!resumeId) return;
+  const owned = await store.resumeBelongsToOwner(adminApp, ownerId, String(resumeId));
+  if (!owned) {
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Select one of your own resumes.', [
+      { field: 'resumeId', message: 'Choose one of your own resumes.' },
+    ]);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -111,6 +126,7 @@ async function handleCreateApplication(req, res, ctx) {
   const body = await readJsonBody(req);
   const today = istToday();
   const { record, status } = buildCreateRecord(body, today);
+  await assertOwnedResumeSelection(ctx.adminApp, ctx.user.userId, record.resume_id);
   const inserted = await store.createApplication(ctx.adminApp, ctx.user.userId, record, status);
 
   let row = inserted;
@@ -136,7 +152,20 @@ async function handleGetApplication(req, res, ctx) {
   const history = store
     .historyRowsForApplication(historyRows, ctx.params.id)
     .map(serializeHistory);
-  sendJson(res, 200, { application, history });
+
+  let resume = null;
+  if (application.resumeId) {
+    try {
+      const resumeRow = await store.fetchOwnedResumeRow(ctx.adminApp, ctx.user.userId, application.resumeId);
+      resume = { id: String(resumeRow.ROWID), label: resumeRow.label || '' };
+    } catch (err) {
+      if (!(err instanceof ApiError)) {
+        console.error('handleGetApplication: failed to load linked resume', err && err.message);
+      }
+    }
+  }
+
+  sendJson(res, 200, { application, history, resume });
 }
 
 async function handleGetApplicationHistory(req, res, ctx) {
@@ -152,6 +181,9 @@ async function handleUpdateApplication(req, res, ctx) {
   const body = await readJsonBody(req);
   const existing = await store.fetchOwnedApplicationRow(ctx.adminApp, ctx.user.userId, ctx.params.id);
   const { updates, statusChange } = buildUpdateRecord(body, existing);
+  if (Object.prototype.hasOwnProperty.call(updates, 'resume_id') && updates.resume_id) {
+    await assertOwnedResumeSelection(ctx.adminApp, ctx.user.userId, updates.resume_id);
+  }
   const updatedRow = await store.updateApplication(
     ctx.adminApp,
     ctx.user.userId,
@@ -217,8 +249,196 @@ async function handleNotificationLog(req, res, ctx) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Resume handlers (owner-scoped via the X-App-Token session)         */
+/* ------------------------------------------------------------------ */
+
+async function handleListResumes(req, res, ctx) {
+  const [rows, appRows] = await Promise.all([
+    store.fetchUserResumes(ctx.adminApp, ctx.user.userId),
+    store.fetchUserApplications(ctx.adminApp, ctx.user.userId),
+  ]);
+
+  const linkedCounts = new Map();
+  for (const app of appRows) {
+    if (app.resume_id === null || app.resume_id === undefined || String(app.resume_id) === '') continue;
+    const key = String(app.resume_id);
+    linkedCounts.set(key, (linkedCounts.get(key) || 0) + 1);
+  }
+
+  // selectAll returns ascending ROWID order, so reversing shows newest first.
+  const list = rows
+    .slice()
+    .reverse()
+    .map((row) => resumes.serializeResume(row, linkedCounts.get(String(row.ROWID)) || 0));
+
+  sendJson(res, 200, { resumes: list });
+}
+
+async function handleUploadResume(req, res, ctx) {
+  const upload = await resumes.parseUpload(req);
+  const label = resumes.resolveLabel(upload.label, upload.filename);
+  resumes.assertPdfBuffer(upload.buffer);
+
+  const extracted = await resumes.extractText(upload.buffer);
+  const bucketName = resumes.getBucketName();
+  const objectKey = resumes.buildObjectKey(ctx.user.userId, label);
+  const bucket = ctx.adminApp.stratus().bucket(bucketName);
+
+  try {
+    await bucket.putObject(objectKey, upload.buffer, { contentType: 'application/pdf' });
+  } catch (err) {
+    console.error('handleUploadResume: Stratus putObject failed:', err && err.message);
+    throw new ApiError(502, 'UPLOAD_FAILED', 'Could not store the resume file. Please try again.');
+  }
+
+  let row;
+  try {
+    row = await store.createResume(ctx.adminApp, ctx.user.userId, {
+      label,
+      objectKey,
+      uploadedAt: resumes.formatIstDateTime(new Date()),
+      extractedText: extracted.text,
+    });
+  } catch (err) {
+    // Remove the just-uploaded object so a failed insert never leaves an orphan.
+    try {
+      await bucket.deleteObject(objectKey);
+    } catch (cleanupErr) {
+      console.error('handleUploadResume: failed to clean up Stratus object:', cleanupErr && cleanupErr.message);
+    }
+    throw err;
+  }
+
+  const payload = { resume: resumes.serializeResume(row, 0) };
+  if (extracted.warning) payload.warning = extracted.warning;
+  sendJson(res, 201, payload, { Location: `/resumes/${String(row.ROWID)}` });
+}
+
+async function handleRenameResume(req, res, ctx) {
+  const body = await readJsonBody(req);
+  const label = resumes.validateLabel(body && body.label);
+  const row = await store.fetchOwnedResumeRow(ctx.adminApp, ctx.user.userId, ctx.params.id);
+  const updated = await store.updateResumeLabel(ctx.adminApp, row, label);
+  sendJson(res, 200, { resume: resumes.serializeResume(updated) });
+}
+
+async function handleDownloadResume(req, res, ctx) {
+  const row = await store.fetchOwnedResumeRow(ctx.adminApp, ctx.user.userId, ctx.params.id);
+  const bucket = ctx.adminApp.stratus().bucket(resumes.getBucketName());
+  let signed;
+  try {
+    signed = await bucket.generatePreSignedUrl(String(row.object_key), 'GET', {
+      expiryIn: String(resumes.DOWNLOAD_URL_EXPIRY_SECONDS),
+    });
+  } catch (err) {
+    console.error('handleDownloadResume: generatePreSignedUrl failed:', err && err.message);
+    throw new ApiError(502, 'DOWNLOAD_FAILED', 'Could not prepare the download link. Please try again.');
+  }
+  const url = signed && (signed.signature || signed.url);
+  if (!url) {
+    throw new ApiError(502, 'DOWNLOAD_FAILED', 'Could not prepare the download link. Please try again.');
+  }
+  sendJson(res, 200, {
+    url,
+    expiresIn: resumes.DOWNLOAD_URL_EXPIRY_SECONDS,
+    id: String(row.ROWID),
+    label: row.label || '',
+  });
+}
+
+async function handleDeleteResume(req, res, ctx) {
+  const row = await store.fetchOwnedResumeRow(ctx.adminApp, ctx.user.userId, ctx.params.id);
+  const id = String(row.ROWID);
+  const bucket = ctx.adminApp.stratus().bucket(resumes.getBucketName());
+
+  if (row.object_key) {
+    try {
+      await bucket.deleteObject(String(row.object_key));
+    } catch (err) {
+      if (!resumes.isObjectMissingError(err)) {
+        console.error('handleDeleteResume: Stratus deleteObject failed:', err && err.message);
+        throw new ApiError(502, 'DELETE_FAILED', 'Could not delete the resume file. Please try again.');
+      }
+    }
+  }
+
+  try {
+    await store.unlinkResumeFromApplications(ctx.adminApp, ctx.user.userId, id);
+  } catch (err) {
+    // Applications.resume_id also has ON-DELETE-SET-NULL as a safety net.
+    console.error('handleDeleteResume: unlink failed (FK still clears links):', err && err.message);
+  }
+
+  await store.deleteResumeRow(ctx.adminApp, row);
+  sendJson(res, 200, { deleted: true, id });
+}
+
+/* ------------------------------------------------------------------ */
+/* Ask-my-applications handlers (owner-scoped via X-App-Token session) */
+/* ------------------------------------------------------------------ */
+
+async function handleListConversations(req, res, ctx) {
+  const result = await conversations.listConversations(ctx.adminApp, ctx.user.userId);
+  sendJson(res, 200, result);
+}
+
+async function handleGetConversation(req, res, ctx) {
+  const result = await conversations.getConversation(
+    ctx.adminApp,
+    ctx.user.userId,
+    ctx.params.id
+  );
+  sendJson(res, 200, result);
+}
+
+async function handleRenameConversation(req, res, ctx) {
+  const body = await readJsonBody(req);
+  const result = await conversations.renameConversation(
+    ctx.adminApp,
+    ctx.user.userId,
+    ctx.params.id,
+    body ? body.title : undefined
+  );
+  sendJson(res, 200, result);
+}
+
+async function handleDeleteConversation(req, res, ctx) {
+  const result = await conversations.deleteConversation(
+    ctx.adminApp,
+    ctx.user.userId,
+    ctx.params.id
+  );
+  sendJson(res, 200, result);
+}
+
+async function handleAsk(req, res, ctx) {
+  const body = await readJsonBody(req);
+  const result = await conversations.askInConversation({
+    adminApp: ctx.adminApp,
+    ownerId: ctx.user.userId,
+    rawQuestion: body ? body.question : undefined,
+    conversationId: body ? body.conversationId : undefined,
+    generate: (prompt, options) => quickml.generate(prompt, options),
+  });
+  sendJson(res, 200, result);
+}
+
+async function handleAskUsage(req, res, ctx) {
+  const usage = await ask.getUsage(ctx.adminApp, ctx.user.userId);
+  sendJson(res, 200, { usage });
+}
+
+/* ------------------------------------------------------------------ */
 /* Routing                                                             */
 /* ------------------------------------------------------------------ */
+
+function decodeParam(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch (e) {
+    return value;
+  }
+}
 
 function resolveRoute(method, path) {
   if (path === '/auth/signup') {
@@ -261,6 +481,61 @@ function resolveRoute(method, path) {
   if (path === '/notifications/log') {
     if (method === 'GET') return { methods: ['GET'], handler: handleNotificationLog, allow: 'GET' };
     return { methods: ['GET'], handler: null, allow: 'GET' };
+  }
+  if (path === '/resumes') {
+    if (method === 'GET') return { methods: ['GET', 'POST'], handler: handleListResumes, allow: 'GET, POST' };
+    if (method === 'POST') return { methods: ['GET', 'POST'], handler: handleUploadResume, allow: 'GET, POST' };
+    return { methods: ['GET', 'POST'], handler: null, allow: 'GET, POST' };
+  }
+  if (path === '/ask') {
+    if (method === 'POST') return { methods: ['POST'], handler: handleAsk, allow: 'POST' };
+    return { methods: ['POST'], handler: null, allow: 'POST' };
+  }
+  if (path === '/ask/usage') {
+    if (method === 'GET') return { methods: ['GET'], handler: handleAskUsage, allow: 'GET' };
+    return { methods: ['GET'], handler: null, allow: 'GET' };
+  }
+  if (path === '/conversations') {
+    if (method === 'GET') return { methods: ['GET'], handler: handleListConversations, allow: 'GET' };
+    return { methods: ['GET'], handler: null, allow: 'GET' };
+  }
+
+  const conversationMatch = path.match(/^\/conversations\/([^/]+)$/);
+  if (conversationMatch) {
+    const id = decodeParam(conversationMatch[1]);
+    const allow = 'GET, PATCH, DELETE';
+    if (method === 'GET') {
+      return { methods: ['GET', 'PATCH', 'DELETE'], handler: handleGetConversation, allow, params: { id } };
+    }
+    if (method === 'PATCH') {
+      return { methods: ['GET', 'PATCH', 'DELETE'], handler: handleRenameConversation, allow, params: { id } };
+    }
+    if (method === 'DELETE') {
+      return { methods: ['GET', 'PATCH', 'DELETE'], handler: handleDeleteConversation, allow, params: { id } };
+    }
+    return { methods: ['GET', 'PATCH', 'DELETE'], handler: null, allow, params: { id } };
+  }
+
+  const resumeDownloadMatch = path.match(/^\/resumes\/([^/]+)\/download$/);
+  if (resumeDownloadMatch) {
+    const id = decodeParam(resumeDownloadMatch[1]);
+    if (method === 'GET') {
+      return { methods: ['GET'], handler: handleDownloadResume, allow: 'GET', params: { id } };
+    }
+    return { methods: ['GET'], handler: null, allow: 'GET', params: { id } };
+  }
+
+  const resumeMatch = path.match(/^\/resumes\/([^/]+)$/);
+  if (resumeMatch) {
+    const id = decodeParam(resumeMatch[1]);
+    const allow = 'PATCH, DELETE';
+    if (method === 'PATCH') {
+      return { methods: ['PATCH', 'DELETE'], handler: handleRenameResume, allow, params: { id } };
+    }
+    if (method === 'DELETE') {
+      return { methods: ['PATCH', 'DELETE'], handler: handleDeleteResume, allow, params: { id } };
+    }
+    return { methods: ['PATCH', 'DELETE'], handler: null, allow, params: { id } };
   }
 
   const historyMatch = path.match(/^\/applications\/([^/]+)\/history$/);

@@ -118,4 +118,6 @@ export const EMPTY_APPLICATION = {
   contactEmail: '',
   contactPhone: '',
   notes: '',
+  jobDescription: '',
+  resumeId: '',
 };

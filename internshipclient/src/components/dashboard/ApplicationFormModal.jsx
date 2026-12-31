@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Loader2, Save, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, FileText, Loader2, Save, X } from 'lucide-react';
 import { Dots } from '../Chrome';
+import { api } from '../../lib/api';
 import { DEFAULT_STATUS, EMPTY_APPLICATION, PRIORITIES, SOURCE_SUGGESTIONS, STATUSES } from '../../lib/constants';
 import { istTodayIso } from '../../lib/format';
+import { validateResumeFile } from '../../lib/resumeDownload';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const JOB_DESCRIPTION_MAX = 10000;
+const UPLOAD_OPTION = '__upload__';
 
 function toFormValues(app) {
   if (!app) return { ...EMPTY_APPLICATION };
@@ -22,6 +27,8 @@ function toFormValues(app) {
     contactEmail: app.contactEmail || '',
     contactPhone: app.contactPhone || '',
     notes: app.notes || '',
+    jobDescription: app.jobDescription || '',
+    resumeId: app.resumeId ? String(app.resumeId) : '',
   };
 }
 
@@ -61,11 +68,14 @@ function validate(values) {
   }
   if (values.contactPhone.trim().length > 50) errors.contactPhone = 'Contact phone must be 50 characters or fewer.';
   if (values.notes.length > 10000) errors.notes = 'Notes must be 10,000 characters or fewer.';
+  if ((values.jobDescription || '').trim().length > JOB_DESCRIPTION_MAX) {
+    errors.jobDescription = 'Job description must be 10,000 characters or fewer.';
+  }
 
   return errors;
 }
 
-function buildPayload(values) {
+function buildPayload(values, resumeId) {
   const stipendRaw = values.stipend.trim().replace(/[₹,\s]/g, '');
   const isToApply = values.status === DEFAULT_STATUS;
   return {
@@ -85,6 +95,8 @@ function buildPayload(values) {
     contactEmail: values.contactEmail.trim(),
     contactPhone: values.contactPhone.trim(),
     notes: values.notes.trim(),
+    jobDescription: (values.jobDescription || '').trim(),
+    resumeId: resumeId && resumeId !== UPLOAD_OPTION ? String(resumeId) : null,
   };
 }
 
@@ -105,6 +117,16 @@ export default function ApplicationFormModal({ open, mode, initial, onClose, onS
   const [submitting, setSubmitting] = useState(false);
   const firstFieldRef = useRef(null);
 
+  /* Resume picker / upload state */
+  const [resumes, setResumes] = useState([]);
+  const [resumesLoading, setResumesLoading] = useState(false);
+  const [resumesError, setResumesError] = useState('');
+  const [resumesTick, setResumesTick] = useState(0);
+  const [uploadFile, setUploadFile] = useState(null);
+  const [uploadLabel, setUploadLabel] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const fileInputRef = useRef(null);
+
   const isEdit = mode === 'edit';
   const isToApply = values.status === DEFAULT_STATUS;
 
@@ -114,6 +136,10 @@ export default function ApplicationFormModal({ open, mode, initial, onClose, onS
     setErrors({});
     setFormError('');
     setSubmitting(false);
+    setUploadFile(null);
+    setUploadLabel('');
+    setUploadError('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
     const timer = setTimeout(() => {
       if (firstFieldRef.current) firstFieldRef.current.focus();
     }, 80);
@@ -121,6 +147,29 @@ export default function ApplicationFormModal({ open, mode, initial, onClose, onS
     // Only re-initialise when the dialog opens or switches to another record.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial && initial.id, isEdit]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    setResumesLoading(true);
+    setResumesError('');
+    api
+      .listResumes()
+      .then((res) => {
+        if (!alive) return;
+        setResumes(Array.isArray(res.resumes) ? res.resumes : []);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setResumesError((err && err.message) || 'Could not load your resumes.');
+      })
+      .finally(() => {
+        if (alive) setResumesLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, resumesTick]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -165,19 +214,66 @@ export default function ApplicationFormModal({ open, mode, initial, onClose, onS
     if (formError) setFormError('');
   };
 
+  const handleResumeSelect = (event) => {
+    const next = event.target.value;
+    setValues((prev) => ({ ...prev, resumeId: next }));
+    setErrors((prev) => (prev.resumeId ? { ...prev, resumeId: undefined } : prev));
+    setUploadError('');
+    if (next !== UPLOAD_OPTION) {
+      setUploadFile(null);
+      setUploadLabel('');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+    if (formError) setFormError('');
+  };
+
+  const handleFileChange = (event) => {
+    const file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
+    setUploadFile(file);
+    setUploadError(file ? validateResumeFile(file) : '');
+    if (formError) setFormError('');
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (submitting) return;
 
     const nextErrors = validate(values);
+    let resumeId = values.resumeId && values.resumeId !== UPLOAD_OPTION ? String(values.resumeId) : null;
+    let fileError = '';
+    if (values.resumeId === UPLOAD_OPTION) {
+      fileError = uploadFile ? validateResumeFile(uploadFile) : 'Choose a PDF file to upload.';
+      if (fileError) nextErrors.resumeId = fileError;
+    }
     setErrors(nextErrors);
+    setUploadError(fileError);
     if (Object.values(nextErrors).some(Boolean)) return;
 
     setSubmitting(true);
     setFormError('');
+    let uploadingResume = false;
     try {
-      await onSubmit(buildPayload(values));
+      if (values.resumeId === UPLOAD_OPTION) {
+        uploadingResume = true;
+        const uploaded = await api.uploadResume(uploadFile, uploadLabel.trim());
+        const savedResume = uploaded && uploaded.resume;
+        if (!savedResume || !savedResume.id) {
+          throw new Error('The resume was uploaded but no record was returned. Please try again.');
+        }
+        resumeId = String(savedResume.id);
+        uploadingResume = false;
+        setResumes((prev) => [savedResume, ...prev.filter((item) => String(item.id) !== resumeId)]);
+        setUploadFile(null);
+        setUploadLabel('');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        setValues((prev) => ({ ...prev, resumeId }));
+      }
+      await onSubmit(buildPayload(values, resumeId));
     } catch (err) {
+      if (uploadingResume) {
+        setUploadError((err && err.message) || 'Could not upload the resume. Please try again.');
+        return;
+      }
       if (err && Array.isArray(err.details) && err.details.length) {
         const mapped = {};
         err.details.forEach((detail) => {
@@ -470,6 +566,149 @@ export default function ApplicationFormModal({ open, mode, initial, onClose, onS
                 />
                 <FieldError id="app-notes-error" message={errors.notes} />
               </div>
+
+              <div>
+                <label htmlFor="app-jobDescription" className="label">
+                  Job description{' '}
+                  <span className="font-normal normal-case tracking-normal text-mute">(optional)</span>
+                </label>
+                <textarea
+                  {...fieldProps('jobDescription')}
+                  rows={4}
+                  className="field resize-y"
+                  placeholder="Paste the role description, responsibilities or key requirements…"
+                />
+                <div className="mt-1.5 flex items-start justify-between gap-3">
+                  <FieldError id="app-jobDescription-error" message={errors.jobDescription} />
+                  <span className="ml-auto shrink-0 text-[11px] text-mute">
+                    {(values.jobDescription || '').length.toLocaleString()} / 10,000
+                  </span>
+                </div>
+              </div>
+
+              <fieldset className="border-2 border-ink bg-white/60 p-4">
+                <legend className="px-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-mute">
+                  Resume (optional)
+                </legend>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor="app-resumeId" className="label">
+                      Attach a resume
+                    </label>
+                    <select
+                      id="app-resumeId"
+                      name="resumeId"
+                      value={values.resumeId}
+                      onChange={handleResumeSelect}
+                      disabled={submitting}
+                      className="field"
+                      aria-invalid={errors.resumeId ? 'true' : 'false'}
+                      aria-describedby={errors.resumeId ? 'app-resumeId-error' : undefined}
+                    >
+                      <option value="">
+                        {resumesLoading ? 'Loading your resumes…' : 'No resume linked'}
+                      </option>
+                      {values.resumeId &&
+                      values.resumeId !== UPLOAD_OPTION &&
+                      !resumesLoading &&
+                      !resumes.some((resume) => String(resume.id) === String(values.resumeId)) ? (
+                        <option value={values.resumeId}>Linked resume</option>
+                      ) : null}
+                      {resumes.map((resume) => (
+                        <option key={resume.id} value={String(resume.id)}>
+                          {resume.label}
+                          {resume.hasText ? '' : ' (no text extracted)'}
+                        </option>
+                      ))}
+                      <option value={UPLOAD_OPTION}>Upload a new PDF…</option>
+                    </select>
+                  </div>
+                  <Link
+                    to="/resumes"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mb-2.5 shrink-0 text-xs font-semibold text-brick underline decoration-brick underline-offset-2 hover:text-ink"
+                  >
+                    Manage resumes
+                  </Link>
+                </div>
+
+                {resumesError ? (
+                  <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium text-brick">
+                    <AlertCircle size={13} className="shrink-0" aria-hidden="true" />
+                    <span>{resumesError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setResumesTick((tick) => tick + 1)}
+                      className="font-semibold underline underline-offset-2"
+                    >
+                      Try again
+                    </button>
+                  </p>
+                ) : null}
+
+                {values.resumeId === UPLOAD_OPTION ? (
+                  <div className="mt-3 space-y-3 border-2 border-dashed border-ink/30 bg-parchment/70 p-3">
+                    <div>
+                      <label htmlFor="app-resumeFile" className="label">
+                        PDF file
+                      </label>
+                      <input
+                        ref={fileInputRef}
+                        id="app-resumeFile"
+                        name="resumeFile"
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        onChange={handleFileChange}
+                        disabled={submitting}
+                        aria-invalid={uploadError || errors.resumeId ? 'true' : 'false'}
+                        className="block w-full cursor-pointer border-2 border-ink bg-white text-xs font-medium text-ink file:mr-3 file:cursor-pointer file:border-0 file:border-r-2 file:border-ink file:bg-mustard file:px-3 file:py-2 file:text-xs file:font-semibold file:text-ink disabled:cursor-not-allowed disabled:opacity-60"
+                      />
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-mute">
+                        PDF only, 2 MB max. Stored privately in your account — you can download or delete it
+                        later under My resumes.
+                      </p>
+                    </div>
+                    <div>
+                      <label htmlFor="app-resumeLabel" className="label">
+                        Label{' '}
+                        <span className="font-normal normal-case tracking-normal text-mute">(optional)</span>
+                      </label>
+                      <input
+                        id="app-resumeLabel"
+                        name="resumeLabel"
+                        type="text"
+                        value={uploadLabel}
+                        onChange={(event) => setUploadLabel(event.target.value)}
+                        disabled={submitting}
+                        maxLength={255}
+                        placeholder="e.g. Software Engineer CV"
+                        className="field"
+                      />
+                      <p className="mt-1.5 text-[11px] text-mute">Defaults to the file name if left blank.</p>
+                    </div>
+                    {uploadFile && !uploadError ? (
+                      <p className="flex items-center gap-1.5 text-xs font-medium text-ink">
+                        <FileText size={14} className="shrink-0" aria-hidden="true" />
+                        <span className="truncate">{uploadFile.name}</span>
+                        <span className="shrink-0 text-mute">{Math.max(1, Math.round(uploadFile.size / 1024))} KB</span>
+                      </p>
+                    ) : null}
+                    {uploadError || errors.resumeId ? (
+                      <p
+                        id="app-resumeId-error"
+                        role="alert"
+                        className="flex items-start gap-1 text-xs font-medium text-brick"
+                      >
+                        <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                        <span>{uploadError || errors.resumeId}</span>
+                      </p>
+                    ) : null}
+                  </div>
+                ) : errors.resumeId ? (
+                  <FieldError id="app-resumeId-error" message={errors.resumeId} />
+                ) : null}
+              </fieldset>
             </div>
 
             {formError ? (
